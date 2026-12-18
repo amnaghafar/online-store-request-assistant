@@ -1,4 +1,5 @@
 # Online Store Request Assistant
+**Live Demo:** [https://online-store-request-assistant.streamlit.app](https://online-store-request-assistant.streamlit.app)
 
 ## 1. Project Purpose & User Stories
 This application routes fictional online store customer requests into **Delivery**, **Returns**, or **Product** categories and suggests a short, advisory next step.

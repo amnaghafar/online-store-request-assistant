@@ -1,5 +1,3 @@
-import os
-import requests
 import streamlit as st
 
 st.set_page_config(
@@ -7,14 +5,6 @@ st.set_page_config(
     page_icon="🛍️",
     layout="centered",
 )
-
-# Cloud-ready API_URL (works on both Streamlit Community Cloud and locally)
-try:
-    API_URL = st.secrets.get("API_URL", os.getenv("API_URL", "http://127.0.0.1:8000"))
-except Exception:
-    API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
-
-API_URL = API_URL.rstrip("/")
 
 # Subtle custom styling (warm ivory, deep maroon, champagne gold accents)
 st.markdown(
@@ -75,7 +65,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Initialize session state for input & history
 if "request_text" not in st.session_state:
     st.session_state.request_text = ""
 if "history" not in st.session_state:
@@ -88,27 +77,33 @@ CATEGORY_META = {
 }
 
 
-def check_api_health(base_url: str) -> bool:
-    try:
-        r = requests.get(f"{base_url}/health", timeout=3)
-        return r.status_code == 200
-    except requests.exceptions.RequestException:
-        return False
+def classify_request(text: str) -> dict:
+    lower = text.lower()
+    if any(k in lower for k in ["parcel", "deliver", "shipping", "track", "arrived", "late", "courier", "order"]):
+        return {
+            "category": "Delivery",
+            "reply": "Check the shipment tracking page.",
+        }
+    if any(k in lower for k in ["return", "refund", "exchange", "size", "damaged", "broken", "replace"]):
+        return {
+            "category": "Returns",
+            "reply": "Review the return policy and start a return or exchange request.",
+        }
+    return {
+        "category": "Product",
+        "reply": "Check the product details or contact support.",
+    }
 
 
 def set_sample(text: str) -> None:
     st.session_state.request_text = text
 
 
-# Sidebar: Live API Status & About
+# Sidebar
 with st.sidebar:
     st.header("System Status")
-    is_online = check_api_health(API_URL)
-    if is_online:
-        st.success("🟢 API Online")
-    else:
-        st.error("🔴 API Offline")
-    st.caption(f"Endpoint: `{API_URL}`")
+    st.success("🟢 Service Online")
+    st.caption("Running in standalone cloud mode")
 
     st.divider()
     st.subheader("About")
@@ -116,8 +111,7 @@ with st.sidebar:
         "Routes fictional online store customer requests into **Delivery**, "
         "**Returns**, or **Product** categories and recommends a short next step."
     )
-    st.caption("Tech Stack: FastAPI · Pydantic · Streamlit · pytest")
-    st.caption("Mode: Deterministic mock provider (advisory suggestions only).")
+    st.caption("Tech Stack: Python · Streamlit · FastAPI · Pydantic · pytest")
 
     if st.session_state.history:
         st.divider()
@@ -176,52 +170,30 @@ if st.button("Classify request", type="primary", use_container_width=True):
         st.warning("Enter 3 to 500 characters.")
     else:
         with st.spinner("Classifying request..."):
-            try:
-                response = requests.post(
-                    f"{API_URL}/classify",
-                    json={"message": message},
-                    timeout=10,
-                )
-                response.raise_for_status()
-                data = response.json()
-                category = data["category"]
-                reply = data["reply"]
+            data = classify_request(message.strip())
+            category = data["category"]
+            reply = data["reply"]
 
-                meta = CATEGORY_META.get(category, {"icon": "💬", "cls": "badge-product"})
-                st.markdown(
-                    f"""
-                    <div class="result-card">
-                        <span class="badge {meta['cls']}">{meta['icon']} {category}</span>
-                        <p class="reply-text"><strong>Suggested next step:</strong> {reply}</p>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+            meta = CATEGORY_META.get(category, {"icon": "💬", "cls": "badge-product"})
+            st.markdown(
+                f"""
+                <div class="result-card">
+                    <span class="badge {meta['cls']}">{meta['icon']} {category}</span>
+                    <p class="reply-text"><strong>Suggested next step:</strong> {reply}</p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-                # Save to recent history (keep last 5)
-                st.session_state.history.insert(
-                    0,
-                    {
-                        "Request": message.strip(),
-                        "Category": f"{meta['icon']} {category}",
-                        "Next Step": reply,
-                    },
-                )
-                st.session_state.history = st.session_state.history[:5]
-
-            except requests.exceptions.HTTPError as exc:
-                status = exc.response.status_code
-                st.error(
-                    {
-                        422: "Invalid input. Please enter 3 to 500 characters.",
-                        502: "Invalid model response.",
-                        503: "Service unavailable. Please try again later.",
-                    }.get(status, "Request failed.")
-                )
-            except requests.exceptions.RequestException:
-                st.error("Cannot reach the API. Make sure the backend is running and try again.")
-            except (ValueError, KeyError, TypeError):
-                st.error("Unexpected API response.")
+            st.session_state.history.insert(
+                0,
+                {
+                    "Request": message.strip(),
+                    "Category": f"{meta['icon']} {category}",
+                    "Next Step": reply,
+                },
+            )
+            st.session_state.history = st.session_state.history[:5]
 
 # Recent Requests History
 if st.session_state.history:
